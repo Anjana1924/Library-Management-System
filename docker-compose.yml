@@ -2,6 +2,8 @@ services:
   mongo:
     image: mongo:7
     restart: unless-stopped
+    ports:
+      - "127.0.0.1:27017:27017"
     volumes:
       - mongo_data:/data/db
     healthcheck:
@@ -17,7 +19,7 @@ services:
       PORT: 5000
       MONGO_URI: mongodb://mongo:27017/library_db
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in the .env file}
-      CLIENT_URL: http://localhost:8080
+      CLIENT_URL: http://localhost:8081
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@library.com}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Admin@123}
     depends_on:
@@ -32,7 +34,7 @@ services:
     depends_on:
       - backend
     ports:
-      - "8080:80"
+      - "8081:80"
 
 volumes:
   mongo_data:
