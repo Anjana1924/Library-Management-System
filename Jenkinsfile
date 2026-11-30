@@ -3,6 +3,12 @@ pipeline {
 agent {
 label 'rootless-user-agent'
 }
+environment{
+JWT_SECRET =
+credentials('library-jwt-secret')
+ADMIN_PASSWORD = 
+credentials('library-admin-password')
+}
 
 options {
 skipDefaultCheckout()
