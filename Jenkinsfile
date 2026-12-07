@@ -1,6 +1,6 @@
 pipeline {
     agent {
-        label 'rootless-user-agent'
+        label 'rootless-docker'
     }
 
     environment {
@@ -13,6 +13,7 @@ pipeline {
     }
 
     stages {
+
         stage('Checkout') {
             steps {
                 checkout scm
@@ -28,9 +29,9 @@ pipeline {
 
         stage('Check Ansible') {
             steps {
-                sh 'whoami'
                 sh 'ansible --version'
                 sh 'ansible-playbook --version'
+                sh 'ansible-galaxy collection list community.docker'
             }
         }
 
@@ -55,35 +56,66 @@ pipeline {
                 )]) {
                     sh '''
                         set +x
+                        trap 'docker logout >/dev/null 2>&1 || true' EXIT
                         echo "$DOCKERHUB_TOKEN" | docker login \
                             -u "$DOCKERHUB_USERNAME" --password-stdin
                         docker compose push
-                        docker logout
                     '''
                 }
             }
         }
 
-        stage('Deploy') {
+        stage('Deploy to Azure') {
             steps {
-                sh 'docker compose up -d --wait'
+                withCredentials([
+                    sshUserPrivateKey(
+                        credentialsId: 'azure-vm-ssh',
+                        keyFileVariable: 'SSH_KEY',
+                        usernameVariable: 'SSH_USER'
+                    ),
+                    string(
+                        credentialsId: 'ansible-vault-password',
+                        variable: 'ANSIBLE_VAULT_PASSWORD'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+                        VAULT_PASS_FILE=$(mktemp)
+                        trap 'rm -f "$VAULT_PASS_FILE"' EXIT
+
+                        printf '%s' "$ANSIBLE_VAULT_PASSWORD" > "$VAULT_PASS_FILE"
+                        chmod 600 "$VAULT_PASS_FILE"
+
+                        ansible-playbook \
+                            -i ansible/inventory.ini \
+                            ansible/deploy.yml \
+                            --private-key "$SSH_KEY" \
+                            --user "$SSH_USER" \
+                            --vault-password-file "$VAULT_PASS_FILE"
+                    '''
+                }
             }
         }
 
-        stage('Verify Deployment') {
+        stage('Verify Azure Deployment') {
             steps {
-                sh 'docker compose ps'
+                sh '''
+                    curl --fail --silent --show-error \
+                        --retry 5 \
+                        --retry-delay 5 \
+                        http://4.188.229.99/
+                '''
             }
         }
     }
 
     post {
         success {
-            echo 'Build, Push and Deployment successful!'
+            echo 'CI/CD successful! Application deployed to Azure.'
         }
 
         failure {
-            echo 'Pipeline failed!'
+            echo 'CI/CD failed! Check the Console Output.'
         }
     }
 }
