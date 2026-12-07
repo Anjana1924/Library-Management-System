@@ -26,6 +26,14 @@ pipeline {
             }
         }
 
+        stage('Check Ansible') {
+            steps {
+                sh 'whoami'
+                sh 'ansible --version'
+                sh 'ansible-playbook --version'
+            }
+        }
+
         stage('Validate Configuration') {
             steps {
                 sh 'docker compose config --quiet'
