@@ -1,3 +1,4 @@
+cat > Jenkinsfile <<'EOF'
 pipeline {
     agent {
         label 'rootless-docker'
@@ -57,8 +58,10 @@ pipeline {
                     sh '''
                         set +x
                         trap 'docker logout >/dev/null 2>&1 || true' EXIT
+
                         echo "$DOCKERHUB_TOKEN" | docker login \
                             -u "$DOCKERHUB_USERNAME" --password-stdin
+
                         docker compose push
                     '''
                 }
@@ -80,18 +83,36 @@ pipeline {
                 ]) {
                     sh '''
                         set +x
+
                         VAULT_PASS_FILE=$(mktemp)
-                        trap 'rm -f "$VAULT_PASS_FILE"' EXIT
+                        EXTRA_VARS_FILE=$(mktemp)
+
+                        trap 'rm -f "$VAULT_PASS_FILE" "$EXTRA_VARS_FILE"' EXIT
 
                         printf '%s' "$ANSIBLE_VAULT_PASSWORD" > "$VAULT_PASS_FILE"
                         chmod 600 "$VAULT_PASS_FILE"
+
+                        python3 - "$EXTRA_VARS_FILE" <<'PY'
+import json
+import os
+import sys
+
+with open(sys.argv[1], "w") as f:
+    json.dump({
+        "jwt_secret": os.environ["JWT_SECRET"],
+        "admin_password": os.environ["ADMIN_PASSWORD"]
+    }, f)
+PY
+
+                        chmod 600 "$EXTRA_VARS_FILE"
 
                         ansible-playbook \
                             -i ansible/inventory.ini \
                             ansible/deploy.yml \
                             --private-key "$SSH_KEY" \
                             --user "$SSH_USER" \
-                            --vault-password-file "$VAULT_PASS_FILE"
+                            --vault-password-file "$VAULT_PASS_FILE" \
+                            --extra-vars "@$EXTRA_VARS_FILE"
                     '''
                 }
             }
@@ -119,3 +140,4 @@ pipeline {
         }
     }
 }
+EOF
