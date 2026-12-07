@@ -1,65 +1,81 @@
-
 pipeline {
-agent {
-label 'rootless-user-agent'
-}
-environment{
-JWT_SECRET =
-credentials('library-jwt-secret')
-ADMIN_PASSWORD = 
-credentials('library-admin-password')
-}
+    agent {
+        label 'rootless-user-agent'
+    }
 
-options {
-skipDefaultCheckout()
-}
+    environment {
+        JWT_SECRET = credentials('library-jwt-secret')
+        ADMIN_PASSWORD = credentials('library-admin-password')
+    }
 
-stages {
-stage('Checkout') {
-steps {
-checkout scm
-}
-}
+    options {
+        skipDefaultCheckout()
+    }
 
-stage('Check Docker') {
-steps {
-sh 'docker --version'
-sh 'docker compose version'
-}
-}
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
 
-stage('Validate Configuration') {
-steps {
-sh 'docker compose config --quiet'
-}
-}
+        stage('Check Docker') {
+            steps {
+                sh 'docker --version'
+                sh 'docker compose version'
+            }
+        }
 
-stage('Build') {
-steps {
-sh 'docker compose build'
-}
-}
+        stage('Validate Configuration') {
+            steps {
+                sh 'docker compose config --quiet'
+            }
+        }
 
-stage('Deploy') {
-steps {
-sh 'docker compose up -d --wait'
-}
-}
+        stage('Build') {
+            steps {
+                sh 'docker compose build'
+            }
+        }
 
-stage('Verify Deployment') {
-steps {
-sh 'docker compose ps'
-}
-}
-}
+        stage('Push to Docker Hub') {
+            steps {
+                withCredentials([usernamePassword(
+                    credentialsId: 'dockerhub-credentials',
+                    usernameVariable: 'DOCKERHUB_USERNAME',
+                    passwordVariable: 'DOCKERHUB_TOKEN'
+                )]) {
+                    sh '''
+                        set +x
+                        echo "$DOCKERHUB_TOKEN" | docker login \
+                            -u "$DOCKERHUB_USERNAME" --password-stdin
+                        docker compose push
+                        docker logout
+                    '''
+                }
+            }
+        }
 
-post {
-success {
-echo 'Deployment successful!'
-}
+        stage('Deploy') {
+            steps {
+                sh 'docker compose up -d --wait'
+            }
+        }
 
-failure {
-echo 'Deployment failed!'
-}
-}
+        stage('Verify Deployment') {
+            steps {
+                sh 'docker compose ps'
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'Build, Push and Deployment successful!'
+        }
+
+        failure {
+            echo 'Pipeline failed!'
+        }
+    }
 }
