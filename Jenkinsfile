@@ -1,4 +1,3 @@
-cat > Jenkinsfile <<'EOF'
 pipeline {
     agent {
         label 'rootless-docker'
